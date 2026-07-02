@@ -69,7 +69,7 @@ sudo systemctl start rss-sync.service
 sudo systemctl start rss-digest.service
 
 # 查看日志
-sudo journalctl -u rss-sync.service -u rss-digest.service -f
+sudo journalctl -u rss-sync.service -u rss-digest.service -n 100 -f
 ```
 
 ## 常用命令
@@ -97,8 +97,8 @@ sudo systemctl stop rss-sync.timer rss-sync.service
 sudo systemctl stop rss-digest.timer rss-digest.service
 
 # 查看日志
-journalctl -u rss-sync.service
-journalctl -u rss-digest.service
+journalctl -u rss-sync.service -n 100 --no-pager
+journalctl -u rss-digest.service -n 100 --no-pager
 tail -f /var/log/rss_sync.log
 tail -f /var/log/rss_digest.log
 
@@ -121,6 +121,7 @@ curl -sL https://raw.githubusercontent.com/Mrxyx/miniflux-to-obsidian/main/insta
 ├── config.yaml           # 配置文件
 ├── config.example.yaml   # 配置示例
 ├── requirements.txt      # Python 依赖
+├── logrotate.d/rss-sync  # 日志轮转配置
 └── venv/                 # Python 虚拟环境
 ```
 
@@ -148,6 +149,21 @@ curl -sL https://raw.githubusercontent.com/Mrxyx/miniflux-to-obsidian/main/insta
 - `rss-sync.service`：处理加星文章，生成 Markdown 文件并同步到 Obsidian。
 - `rss-digest.service`：处理未读文章，生成 AI 导读并回写到 Miniflux 文章正文顶部。导读内容带有 `data-ai-digest` 标记，脚本会跳过已处理或已标记跳过的文章，避免重复生成。
 - `rss-sync.target`：统一管理两组 timer。`systemctl stop rss-sync.target` 会停止后续定时触发；如需立刻停止当前正在运行的 Python 任务，请使用 `sudo rss-sync-stop`。
+
+## 日志保留策略
+
+项目会同时写入 systemd journal 和配置文件中的日志文件：
+
+- `journalctl` 展示的是 systemd journal，保留时间由系统的 `journald` 配置决定，不由本项目直接控制。
+- `/var/log/rss_sync.log` 和 `/var/log/rss_digest.log` 由项目写入，安装脚本会安装 logrotate 配置：每天或超过 5MB 时轮转，保留 3 份，自动压缩旧日志。
+
+如需手动清理 systemd journal，可按需执行：
+
+```bash
+sudo journalctl --vacuum-time=7d
+# 或限制 journal 总体空间
+sudo journalctl --vacuum-size=200M
+```
 
 
 ## 生成的 Markdown 格式

@@ -1,6 +1,7 @@
 [Unit]
 Description=Miniflux AI Digest Service
 After=network.target
+PartOf=rss-sync.target
 
 [Service]
 Type=oneshot

@@ -13,10 +13,16 @@ def create_client(claude_config):
     api_key = claude_config.get('api_key', '')
     base_url = claude_config.get('base_url', '')
 
+    timeout = claude_config.get('timeout', 60)
+
+    kwargs = {
+        'api_key': api_key,
+        'timeout': timeout,
+    }
     if base_url:
-        return anthropic.Anthropic(api_key=api_key, base_url=base_url)
-    else:
-        return anthropic.Anthropic(api_key=api_key)
+        kwargs['base_url'] = base_url
+
+    return anthropic.Anthropic(**kwargs)
 
 
 # ---- 公共 JSON 解析 ----

@@ -1,5 +1,6 @@
 [Unit]
 Description=Run Miniflux RSS Sync periodically
+PartOf=rss-sync.target
 
 [Timer]
 # 每 15 分钟执行一次
@@ -12,4 +13,4 @@ Persistent=true
 RandomizedDelaySec=60
 
 [Install]
-WantedBy=timers.target
+WantedBy=timers.target rss-sync.target

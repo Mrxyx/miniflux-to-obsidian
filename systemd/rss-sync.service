@@ -1,6 +1,7 @@
 [Unit]
 Description=Miniflux RSS Sync Service
 After=network.target
+PartOf=rss-sync.target
 
 [Service]
 Type=oneshot
@@ -9,6 +10,8 @@ WorkingDirectory=/opt/rss-sync
 ExecStart=/opt/rss-sync/venv/bin/python /opt/rss-sync/sync_miniflux.py
 StandardOutput=journal
 StandardError=journal
+TimeoutStartSec=480
+TimeoutStopSec=30
 
 [Install]
 WantedBy=multi-user.target

@@ -19,6 +19,8 @@ claude:
   # 模型选择 (推荐 claude-haiku 性价比高)
   # 可选: claude-haiku-4-5, claude-sonnet-4-5, claude-opus-4-5
   model: "claude-opus-4-5"
+  # 单次 AI API 请求超时时间（秒），避免 stop service 后长时间卡在网络请求中
+  timeout: 60
 
 sync:
   # 临时保存路径 (脚本生成到这里，rclone 再从这里搬走)

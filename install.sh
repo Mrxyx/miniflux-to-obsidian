@@ -134,6 +134,16 @@ install_systemd() {
     systemctl daemon-reload
 }
 
+# 安装日志轮转配置
+install_logrotate() {
+    if [ -d /etc/logrotate.d ] && [ -f "${SCRIPT_DIR}/logrotate.d/rss-sync" ]; then
+        info "安装日志轮转配置..."
+        cp "${SCRIPT_DIR}/logrotate.d/rss-sync" /etc/logrotate.d/rss-sync
+    else
+        warn "未找到 logrotate 配置目录，跳过日志轮转配置"
+    fi
+}
+
 # 启用定时任务
 enable_timer() {
     info "启用定时任务..."
@@ -195,7 +205,7 @@ print_usage() {
     echo ""
     echo "   2. 手动测试运行:"
     echo "      systemctl start ${SERVICE_NAME}.service"
-    echo "      journalctl -u ${SERVICE_NAME}.service -f"
+    echo "      journalctl -u ${SERVICE_NAME}.service -n 100 -f"
     echo ""
     echo "   3. 查看定时任务状态:"
     echo "      systemctl status rss-sync.target"
@@ -208,8 +218,8 @@ print_usage() {
     echo "      rss-sync-stop"
     echo ""
     echo "   5. 查看日志:"
-    echo "      journalctl -u rss-sync.service"
-    echo "      journalctl -u rss-digest.service"
+    echo "      journalctl -u rss-sync.service -n 100 --no-pager"
+    echo "      journalctl -u rss-digest.service -n 100 --no-pager"
     echo "      tail -f /var/log/rss_sync.log"
     echo "      tail -f /var/log/rss_digest.log"
     echo ""
@@ -232,6 +242,7 @@ uninstall() {
     rm -f /etc/systemd/system/rss-digest.service
     rm -f /etc/systemd/system/rss-digest.timer
     rm -f /etc/systemd/system/rss-sync.target
+    rm -f /etc/logrotate.d/rss-sync
     systemctl daemon-reload
     
     rm -f /usr/local/bin/rss-sync-stop
@@ -309,6 +320,9 @@ update() {
     cp "${TMP_DIR}/systemd/rss-digest.timer" /etc/systemd/system/
     cp "${TMP_DIR}/systemd/rss-sync.target" /etc/systemd/system/
     systemctl daemon-reload
+    if [ -d /etc/logrotate.d ] && [ -f "${TMP_DIR}/logrotate.d/rss-sync" ]; then
+        cp "${TMP_DIR}/logrotate.d/rss-sync" /etc/logrotate.d/rss-sync
+    fi
     
     # 更新 Python 依赖
     info "更新 Python 依赖..."
@@ -341,7 +355,7 @@ update() {
     echo "🔧 测试运行:"
     echo "   systemctl start rss-sync.service"
     echo "   systemctl start rss-digest.service"
-    echo "   journalctl -u rss-sync.service -u rss-digest.service -f"
+    echo "   journalctl -u rss-sync.service -u rss-digest.service -n 100 -f"
     echo ""
     
     exit 0
@@ -398,6 +412,7 @@ main() {
             install_files
             setup_venv
             install_systemd
+            install_logrotate
             enable_timer
             install_update_command
             print_usage

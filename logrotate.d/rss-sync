@@ -1,0 +1,11 @@
+/var/log/rss_sync.log /var/log/rss_digest.log {
+    daily
+    rotate 3
+    size 5M
+    compress
+    delaycompress
+    missingok
+    notifempty
+    copytruncate
+    create 0640 root root
+}

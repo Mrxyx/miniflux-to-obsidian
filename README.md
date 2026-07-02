@@ -1,11 +1,14 @@
 # Miniflux RSS 同步工具
 
-将 Miniflux 中加星的文章自动转换为 Markdown，并通过 rclone 同步到 OneDrive/Obsidian。
+将 Miniflux 中加星的文章自动转换为 Markdown，并通过 rclone 同步到 OneDrive/Obsidian；也可以为 Miniflux 未读文章生成中文 AI 导读并回写到原文章正文顶部。
 
 ## 工作流程
 
+本项目包含两类后台任务：
+
 ```
-Miniflux (加星) → Python 脚本 (HTML→MD) → 临时目录 → rclone → OneDrive/Obsidian
+收藏同步：Miniflux 加星文章 → Python 脚本 (HTML→MD + AI 初筛) → 临时目录 → rclone → OneDrive/Obsidian
+AI 导读：Miniflux 未读文章 → Python 脚本生成中文导读 → 回写到 Miniflux 文章正文顶部
 ```
 
 ## 快速开始
@@ -59,30 +62,45 @@ rclone:
 ### 5. 测试运行
 
 ```bash
-# 手动运行一次
+# 手动运行一次收藏同步
 sudo systemctl start rss-sync.service
 
+# 手动运行一次 AI 导读
+sudo systemctl start rss-digest.service
+
 # 查看日志
-sudo journalctl -u rss-sync.service -f
+sudo journalctl -u rss-sync.service -u rss-digest.service -f
 ```
 
 ## 常用命令
 
 ```bash
 # 更新到最新版本（一条命令）
-rss-sync-update
+sudo rss-sync-update
 
-# 查看定时任务状态
-systemctl status rss-sync.timer
-systemctl list-timers rss-sync.timer
+# 查看整体后台任务状态
+systemctl status rss-sync.target
+systemctl list-timers rss-sync.timer rss-digest.timer
 
-# 停止/启动定时任务
-systemctl stop rss-sync.timer
-systemctl start rss-sync.timer
+# 启动/停止全部定时任务
+sudo systemctl start rss-sync.target
+sudo systemctl stop rss-sync.target
+
+# 立即停止全部定时任务，并停止当前正在运行的 Python 任务
+sudo rss-sync-stop
+# 等价于：sudo systemctl stop rss-sync.target rss-sync.timer rss-digest.timer rss-sync.service rss-digest.service
+
+# 只停止收藏同步
+sudo systemctl stop rss-sync.timer rss-sync.service
+
+# 只停止 AI 导读
+sudo systemctl stop rss-digest.timer rss-digest.service
 
 # 查看日志
 journalctl -u rss-sync.service
+journalctl -u rss-digest.service
 tail -f /var/log/rss_sync.log
+tail -f /var/log/rss_digest.log
 
 # 卸载
 curl -sL https://raw.githubusercontent.com/Mrxyx/miniflux-to-obsidian/main/install.sh | sudo bash -s -- uninstall
@@ -92,7 +110,8 @@ curl -sL https://raw.githubusercontent.com/Mrxyx/miniflux-to-obsidian/main/insta
 
 ```
 /opt/rss-sync/
-├── sync_miniflux.py      # 主脚本
+├── sync_miniflux.py      # 收藏文章同步脚本
+├── digest_miniflux.py    # 未读文章 AI 导读脚本
 ├── lib/                  # 功能模块
 │   ├── ai.py             # Claude AI 分析
 │   ├── cloud.py          # rclone 云端同步
@@ -114,7 +133,8 @@ curl -sL https://raw.githubusercontent.com/Mrxyx/miniflux-to-obsidian/main/insta
 | `claude.enabled` | 是否启用 AI 分析 | false |
 | `claude.base_url` | API 地址（留空用官方） | - |
 | `claude.api_key` | Claude API Key | - |
-| `claude.model` | 模型名称 | claude-sonnet-4-20250514 |
+| `claude.model` | 模型名称 | claude-opus-4-5 |
+| `claude.timeout` | 单次 AI API 请求超时时间（秒） | 60 |
 | `sync.temp_path` | 临时保存目录 | `/root/rss_sync/temp_inbox` |
 | `sync.limit` | 每次获取最大文章数 | 50 |
 | `sync.unstar_after_sync` | 同步后取消收藏 | true |
@@ -122,6 +142,13 @@ curl -sL https://raw.githubusercontent.com/Mrxyx/miniflux-to-obsidian/main/insta
 | `rclone.remote` | rclone 目标路径 | - |
 | `logging.file` | 日志文件路径 | `/var/log/rss_sync.log` |
 | `logging.level` | 日志级别 | INFO |
+
+## 后台任务说明
+
+- `rss-sync.service`：处理加星文章，生成 Markdown 文件并同步到 Obsidian。
+- `rss-digest.service`：处理未读文章，生成 AI 导读并回写到 Miniflux 文章正文顶部。导读内容带有 `data-ai-digest` 标记，脚本会跳过已处理或已标记跳过的文章，避免重复生成。
+- `rss-sync.target`：统一管理两组 timer。`systemctl stop rss-sync.target` 会停止后续定时触发；如需立刻停止当前正在运行的 Python 任务，请使用 `sudo rss-sync-stop`。
+
 
 ## 生成的 Markdown 格式
 

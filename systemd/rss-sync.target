@@ -1,0 +1,8 @@
+[Unit]
+Description=Miniflux to Obsidian scheduled jobs
+Documentation=https://github.com/Mrxyx/miniflux-to-obsidian
+Wants=rss-sync.timer rss-digest.timer
+After=network.target
+
+[Install]
+WantedBy=multi-user.target

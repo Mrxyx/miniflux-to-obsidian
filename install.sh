@@ -129,6 +129,7 @@ install_systemd() {
     cp "${SCRIPT_DIR}/systemd/rss-sync.timer" /etc/systemd/system/
     cp "${SCRIPT_DIR}/systemd/rss-digest.service" /etc/systemd/system/
     cp "${SCRIPT_DIR}/systemd/rss-digest.timer" /etc/systemd/system/
+    cp "${SCRIPT_DIR}/systemd/rss-sync.target" /etc/systemd/system/
     
     systemctl daemon-reload
 }
@@ -137,14 +138,27 @@ install_systemd() {
 enable_timer() {
     info "启用定时任务..."
     
+    systemctl enable rss-sync.target
     systemctl enable ${SERVICE_NAME}.timer
-    systemctl start ${SERVICE_NAME}.timer
     systemctl enable rss-digest.timer
-    systemctl start rss-digest.timer
+    systemctl start rss-sync.target
     
+    install_stop_command
     info "定时任务状态:"
     systemctl status ${SERVICE_NAME}.timer --no-pager || true
     systemctl status rss-digest.timer --no-pager || true
+}
+
+# 安装快捷停止命令
+install_stop_command() {
+    info "安装快捷停止命令..."
+    # 停止全部后台任务（timer + 正在运行的 service）
+    cat > /usr/local/bin/rss-sync-stop << 'EOF'
+#!/bin/bash
+systemctl stop rss-sync.target rss-sync.timer rss-digest.timer rss-sync.service rss-digest.service
+EOF
+    chmod +x /usr/local/bin/rss-sync-stop
+    info "已安装快捷命令: rss-sync-stop"
 }
 
 # 安装快捷更新命令
@@ -184,16 +198,20 @@ print_usage() {
     echo "      journalctl -u ${SERVICE_NAME}.service -f"
     echo ""
     echo "   3. 查看定时任务状态:"
-    echo "      systemctl status ${SERVICE_NAME}.timer"
-    echo "      systemctl list-timers ${SERVICE_NAME}.timer"
+    echo "      systemctl status rss-sync.target"
+    echo "      systemctl list-timers rss-sync.timer rss-digest.timer"
     echo ""
-    echo "   4. 停止/启动定时任务:"
-    echo "      systemctl stop ${SERVICE_NAME}.timer"
-    echo "      systemctl start ${SERVICE_NAME}.timer"
+    echo "   4. 停止/启动全部后台任务:"
+    echo "      systemctl stop rss-sync.target"
+    echo "      systemctl start rss-sync.target"
+    echo "      # 如需立即停止 timers 和正在运行的 Python:"
+    echo "      rss-sync-stop"
     echo ""
     echo "   5. 查看日志:"
-    echo "      journalctl -u ${SERVICE_NAME}.service"
+    echo "      journalctl -u rss-sync.service"
+    echo "      journalctl -u rss-digest.service"
     echo "      tail -f /var/log/rss_sync.log"
+    echo "      tail -f /var/log/rss_digest.log"
     echo ""
     echo "   6. 更新到最新版本:"
     echo "      rss-sync-update"
@@ -204,15 +222,31 @@ print_usage() {
 uninstall() {
     warn "正在卸载 ${SERVICE_NAME}..."
     
-    systemctl stop ${SERVICE_NAME}.timer 2>/dev/null || true
+    systemctl stop rss-sync.target rss-sync.timer rss-digest.timer rss-sync.service rss-digest.service 2>/dev/null || true
+    systemctl disable rss-sync.target 2>/dev/null || true
     systemctl disable ${SERVICE_NAME}.timer 2>/dev/null || true
+    systemctl disable rss-digest.timer 2>/dev/null || true
     
     rm -f /etc/systemd/system/${SERVICE_NAME}.service
     rm -f /etc/systemd/system/${SERVICE_NAME}.timer
+    rm -f /etc/systemd/system/rss-digest.service
+    rm -f /etc/systemd/system/rss-digest.timer
+    rm -f /etc/systemd/system/rss-sync.target
     systemctl daemon-reload
     
-    read -p "是否删除安装目录 ${INSTALL_DIR}? [y/N] " -n 1 -r
-    echo
+    rm -f /usr/local/bin/rss-sync-stop
+    rm -f /usr/local/bin/rss-sync-update
+    
+    REPLY=""
+    if [ -t 0 ]; then
+        read -p "是否删除安装目录 ${INSTALL_DIR}? [y/N] " -n 1 -r
+        echo
+    elif [ -r /dev/tty ]; then
+        read -p "是否删除安装目录 ${INSTALL_DIR}? [y/N] " -n 1 -r < /dev/tty
+        echo
+    else
+        warn "非交互环境，保留安装目录 ${INSTALL_DIR}"
+    fi
     if [[ $REPLY =~ ^[Yy]$ ]]; then
         rm -rf "${INSTALL_DIR}"
         info "已删除安装目录"
@@ -273,20 +307,28 @@ update() {
     cp "${TMP_DIR}/systemd/rss-sync.timer" /etc/systemd/system/
     cp "${TMP_DIR}/systemd/rss-digest.service" /etc/systemd/system/
     cp "${TMP_DIR}/systemd/rss-digest.timer" /etc/systemd/system/
+    cp "${TMP_DIR}/systemd/rss-sync.target" /etc/systemd/system/
     systemctl daemon-reload
     
     # 更新 Python 依赖
     info "更新 Python 依赖..."
     cd "${INSTALL_DIR}"
+    if [ ! -d "venv" ]; then
+        python3 -m venv venv
+    fi
+    ./venv/bin/pip install --upgrade pip -q
     ./venv/bin/pip install -r requirements.txt -q
     
     # 安装/更新快捷命令
     install_update_command
+    install_stop_command
     
     # 重启定时任务
     info "重启定时任务..."
-    systemctl restart ${SERVICE_NAME}.timer
-    systemctl restart rss-digest.timer
+    systemctl enable rss-sync.target
+    systemctl enable ${SERVICE_NAME}.timer
+    systemctl enable rss-digest.timer
+    systemctl restart rss-sync.target
     
     echo ""
     echo "=========================================="
@@ -297,8 +339,9 @@ update() {
     echo "📦 备份文件: ${INSTALL_DIR}/config.yaml.bak"
     echo ""
     echo "🔧 测试运行:"
-    echo "   systemctl start ${SERVICE_NAME}.service"
-    echo "   journalctl -u ${SERVICE_NAME}.service -f"
+    echo "   systemctl start rss-sync.service"
+    echo "   systemctl start rss-digest.service"
+    echo "   journalctl -u rss-sync.service -u rss-digest.service -f"
     echo ""
     
     exit 0
@@ -319,28 +362,37 @@ show_help() {
 
 # 主函数
 main() {
-    echo ""
-    echo "=========================================="
-    echo "  Miniflux RSS 同步工具 - 安装脚本"
-    echo "=========================================="
-    echo ""
-    
-    get_script_dir
-    
     case "$1" in
         uninstall|--uninstall)
+            echo ""
+            echo "=========================================="
+            echo "  Miniflux RSS 同步工具 - 卸载"
+            echo "=========================================="
+            echo ""
             check_root
             uninstall
             ;;
         update|--update)
+            echo ""
+            echo "=========================================="
+            echo "  Miniflux RSS 同步工具 - 更新"
+            echo "=========================================="
+            echo ""
             check_root
+            get_script_dir
             update
             ;;
         help|--help|-h)
             show_help
             ;;
         "")
+            echo ""
+            echo "=========================================="
+            echo "  Miniflux RSS 同步工具 - 安装脚本"
+            echo "=========================================="
+            echo ""
             check_root
+            get_script_dir
             check_python
             check_rclone
             install_files

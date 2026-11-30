@@ -53,12 +53,15 @@ class MinifluxClient:
             self.unstar_entry(entry['id'])
         logging.info("✅ 收藏已取消")
 
-    def get_entries(self, limit=50, status="unread", after_entry_id=None, offset=None):
+    def get_entries(self, limit=50, status="unread", after_entry_id=None, offset=None,
+                    before_entry_id=None, direction="asc"):
         """获取文章列表"""
         try:
-            params = {"status": status, "limit": limit, "order": "id", "direction": "asc"}
+            params = {"status": status, "limit": limit, "order": "id", "direction": direction}
             if after_entry_id:
                 params["after_entry_id"] = after_entry_id
+            if before_entry_id:
+                params["before_entry_id"] = before_entry_id
             if offset is not None:
                 params["offset"] = offset
             resp = requests.get(
@@ -71,6 +74,20 @@ class MinifluxClient:
             return resp.json().get('entries', [])
         except (requests.RequestException, ValueError) as e:
             logging.error(f"获取文章失败: {e}")
+            return None
+
+    def get_entry(self, entry_id):
+        """按 ID 获取单篇文章"""
+        try:
+            resp = requests.get(
+                f"{self.host}/v1/entries/{entry_id}",
+                headers=self.headers,
+                timeout=30
+            )
+            resp.raise_for_status()
+            return resp.json()
+        except (requests.RequestException, ValueError) as e:
+            logging.error(f"获取文章失败 (id={entry_id}): {e}")
             return None
 
     def update_entry_content(self, entry_id, content):

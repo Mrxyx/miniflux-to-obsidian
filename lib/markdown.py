@@ -53,10 +53,16 @@ def generate_markdown(entry, ai_result, clean_content):
 
     # AI 分析结果（如果有）
     ai_section = ""
-    if ai_result:
-        summary = ai_result.get('summary', '')
-        topics = ai_result.get('topics', [])
-        reason = ai_result.get('reason', '')
+    if isinstance(ai_result, dict) and ai_result:
+        summary = ai_result.get('summary') or ''
+        raw_topics = ai_result.get('topics')
+        if isinstance(raw_topics, str):
+            topics = [raw_topics.strip()] if raw_topics.strip() else []
+        elif isinstance(raw_topics, list):
+            topics = [str(t).strip() for t in raw_topics if t is not None and str(t).strip()]
+        else:
+            topics = []
+        reason = ai_result.get('reason') or ''
         topics_str = ', '.join(topics) if topics else '待分类'
 
         ai_section = f"""

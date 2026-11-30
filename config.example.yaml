@@ -19,8 +19,12 @@ claude:
   # 模型选择 (推荐 claude-haiku 性价比高)
   # 可选: claude-haiku-4-5, claude-sonnet-4-5, claude-opus-4-5
   model: "claude-opus-4-5"
+  # 可选：主模型遇到 5xx/429/超时/404 时的备选模型列表（按顺序降级）
+  fallback_models: []
   # 单次 AI API 请求超时时间（秒），避免 stop service 后长时间卡在网络请求中
   timeout: 60
+  # 单次 API 请求的 SDK 自动重试次数（配合 fallback 与熔断，建议 0-1）
+  max_retries: 1
 
 sync:
   # 临时保存路径 (脚本生成到这里，rclone 再从这里搬走)
@@ -29,6 +33,9 @@ sync:
   limit: 50
   # 同步后是否取消收藏
   unstar_after_sync: true
+  # 已配置 Claude 时，若遇网关临时故障（5xx/429/超时）是否跳过本轮并保留收藏等待下轮重试
+  # 设为 false 则降级为无 AI 摘要直接同步（单篇 JSON 解析失败等永久问题始终降级，不会卡死队列）
+  require_ai: true
 
 # rclone 云端同步配置
 rclone:
@@ -41,8 +48,14 @@ rclone:
 
 # AI 导读配置
 digest:
-  # 单轮最多处理的文章数量（控制 AI 调用时长）
+  # 单轮最多处理的文章数量（按最新未读优先，控制 AI 调用时长）
   max_process_per_run: 30
+  # 可选：导读专用模型（留空则沿用 claude.model；推荐轻快稳定的模型）
+  model: ""
+  # 可选：导读专用备选模型（未配置时沿用 claude.fallback_models）
+  # fallback_models: ["claude-sonnet-4-5", "claude-haiku-4-5"]
+  # 单模型或整轮连续临时失败达到该次数时触发熔断，避免故障期间重复打网关
+  circuit_breaker_threshold: 3
   # 导读服务日志文件（独立于 rss-sync）
   log_file: "/var/log/rss_digest.log"
 

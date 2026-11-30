@@ -102,6 +102,9 @@ journalctl -u rss-digest.service -n 100 --no-pager
 tail -f /var/log/rss_sync.log
 tail -f /var/log/rss_digest.log
 
+# 手动补跑指定文章的 AI 导读（支持已读文章）
+/opt/rss-sync/venv/bin/python /opt/rss-sync/digest_miniflux.py --entry-id 12345
+
 # 卸载
 curl -sL https://raw.githubusercontent.com/Mrxyx/miniflux-to-obsidian/main/install.sh | sudo bash -s -- uninstall
 ```
@@ -113,9 +116,10 @@ curl -sL https://raw.githubusercontent.com/Mrxyx/miniflux-to-obsidian/main/insta
 ├── sync_miniflux.py      # 收藏文章同步脚本
 ├── digest_miniflux.py    # 未读文章 AI 导读脚本
 ├── lib/                  # 功能模块
-│   ├── ai.py             # Claude AI 分析
+│   ├── ai.py             # Claude AI 分析、模型降级与熔断
 │   ├── cloud.py          # rclone 云端同步
 │   ├── config.py         # 配置加载
+│   ├── digest.py         # AI 导读生成与白名单安全标记
 │   ├── markdown.py       # Markdown 生成
 │   └── miniflux.py       # Miniflux API
 ├── config.yaml           # 配置文件
@@ -134,11 +138,19 @@ curl -sL https://raw.githubusercontent.com/Mrxyx/miniflux-to-obsidian/main/insta
 | `claude.enabled` | 是否启用 AI 分析 | false |
 | `claude.base_url` | API 地址（留空用官方） | - |
 | `claude.api_key` | Claude API Key | - |
-| `claude.model` | 模型名称 | claude-opus-4-5 |
+| `claude.model` | 全局默认模型名称 | claude-opus-4-5 |
+| `claude.fallback_models` | 主模型故障时的备选降级模型列表 | `[]` |
 | `claude.timeout` | 单次 AI API 请求超时时间（秒） | 60 |
+| `claude.max_retries` | 单次请求的 SDK 自动重试次数 | 1 |
 | `sync.temp_path` | 临时保存目录 | `/root/rss_sync/temp_inbox` |
 | `sync.limit` | 每次获取最大文章数 | 50 |
 | `sync.unstar_after_sync` | 同步后取消收藏 | true |
+| `sync.require_ai` | 已配置 Claude 时遇临时网关故障是否保留收藏等下轮重试 | true |
+| `digest.max_process_per_run` | 单轮最多生成导读的文章数（按最新未读优先） | 30 |
+| `digest.model` | 导读专用模型（留空沿用 `claude.model`） | `""` |
+| `digest.fallback_models` | 导读专用备选模型（未配置沿用 `claude.fallback_models`） | 沿用全局 |
+| `digest.circuit_breaker_threshold` | 连续临时失败熔断阈值 | 3 |
+| `digest.log_file` | 导读服务独立日志文件 | `/var/log/rss_digest.log` |
 | `rclone.enabled` | 是否启用云端同步 | true |
 | `rclone.remote` | rclone 目标路径 | - |
 | `logging.file` | 日志文件路径 | `/var/log/rss_sync.log` |
@@ -146,8 +158,8 @@ curl -sL https://raw.githubusercontent.com/Mrxyx/miniflux-to-obsidian/main/insta
 
 ## 后台任务说明
 
-- `rss-sync.service`：处理加星文章，生成 Markdown 文件并同步到 Obsidian。
-- `rss-digest.service`：处理未读文章，生成 AI 导读并回写到 Miniflux 文章正文顶部。导读内容带有 `data-ai-digest` 标记，脚本会跳过已处理或已标记跳过的文章，避免重复生成。
+- `rss-sync.service`：处理加星文章，生成 Markdown 文件并同步到 Obsidian。支持模型降级与故障熔断；开启 `sync.require_ai`（默认）且已配置 Claude 时，遇临时网关故障会保留收藏留待下轮重试。
+- `rss-digest.service`：按最新未读优先（`id DESC`）处理未读文章，生成 AI 导读并回写到 Miniflux 文章正文顶部。使用 Miniflux Sanitizer 白名单保留的 `<blockquote>` 与 `<sup id="ai-digest-done/skip">` 标记实现幂等跳过，并支持独立模型、备选降级、故障熔断及 `--entry-id` 手动补跑。
 - `rss-sync.target`：统一管理两组 timer。`systemctl stop rss-sync.target` 会停止后续定时触发；如需立刻停止当前正在运行的 Python 任务，请使用 `sudo rss-sync-stop`。
 
 ## 日志保留策略
